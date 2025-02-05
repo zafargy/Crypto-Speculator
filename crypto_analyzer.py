@@ -6,6 +6,11 @@ from utils.data_fetcher import get_crypto_data, get_available_coins
 from utils.technical_analysis import calculate_indicators
 from utils.recommendations import generate_recommendations
 import os
+import logging
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 # Page configuration
 st.set_page_config(
@@ -20,25 +25,37 @@ st.markdown("""
 This tool analyzes cryptocurrency performance and provides trading recommendations based on technical indicators.
 """)
 
-# Check for API key
-if not os.getenv('CRYPTOCOMPARE_API_KEY'):
-    st.error("⚠️ CryptoCompare API key is missing. Please add your API key to continue.")
+# Check for API key - Move this to the top
+api_key = os.getenv('CRYPTOCOMPARE_API_KEY')
+if not api_key:
+    logger.error("CryptoCompare API key is missing")
+    st.error("⚠️ CryptoCompare API key is missing!")
+    st.warning("Please provide your CryptoCompare API key to use this application.")
+    st.info("If you don't have an API key, you can get one for free at https://www.cryptocompare.com/cryptopian/signup")
     st.stop()
+
+# Log API key status (without exposing the key)
+logger.info(f"API Key present: {bool(api_key)}")
 
 # Sidebar
 st.sidebar.header("Settings")
 
 try:
     # Get available cryptocurrencies
+    logger.info("Fetching available cryptocurrencies")
     available_coins = get_available_coins()
+
+    # Sidebar controls
     selected_crypto = st.sidebar.selectbox(
         "Select Cryptocurrency",
-        available_coins
+        available_coins,
+        key='crypto_selector'
     )
 
     timeframe = st.sidebar.selectbox(
         "Select Timeframe",
-        ["24h", "7d", "30d", "90d"]
+        ["24h", "7d", "30d", "90d"],
+        key='timeframe_selector'
     )
 
     # Convert timeframe to days
@@ -51,6 +68,7 @@ try:
 
     # Add a loading spinner while fetching data
     with st.spinner(f'Fetching {selected_crypto} data...'):
+        logger.info(f"Fetching data for {selected_crypto} over {timeframe}")
         # Fetch data
         df = get_crypto_data(selected_crypto, timeframe_days[timeframe])
 
@@ -158,5 +176,7 @@ try:
         st.plotly_chart(fig_macd, use_container_width=True)
 
 except Exception as e:
-    st.error(f"⚠️ {str(e)}")
-    st.info("Please check your settings and try again. If the problem persists, ensure you have a valid API key.")
+    logger.error(f"Application error: {str(e)}")
+    st.error("⚠️ An error occurred!")
+    st.error(str(e))
+    st.warning("Please check your settings and try again. If the problem persists, ensure you have a valid API key.")
