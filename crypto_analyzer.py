@@ -285,27 +285,20 @@ def main():
         unsafe_allow_html=True
     )
 
-    # ── Controls row: coin tile | summary | refresh ───────────────────────
-    coin_col, summary_col, refresh_col = st.columns([1.1, 4, 0.7])
+    # ── Controls row: [coin tile + refresh] | [3 metric cards] ──────────────
+    coin_col, metrics_col = st.columns([1.2, 4.8])
 
     with coin_col:
         st.markdown(
-            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
-            f"border-radius:8px;padding:10px 12px'>"
             f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;"
-            f"color:{C_LIGHT};margin:0 0 6px'>Select coin for analysis</p>",
+            f"color:{C_LIGHT};margin:0 0 4px'>Select coin for analysis</p>",
             unsafe_allow_html=True
         )
         coin = st.selectbox("coin", get_available_coins(),
                             label_visibility="collapsed", key="coin_top")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    with refresh_col:
-        st.markdown("<div style='padding-top:26px'>", unsafe_allow_html=True)
         if st.button("↻ Refresh", use_container_width=True, key="refresh_btn"):
             fetch_all_data.clear()
             st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
 
     # ── Load data ─────────────────────────────────────────────────────────
     with st.spinner(f"Loading {coin}…"):
@@ -344,46 +337,51 @@ def main():
     # Determine regime: bull or bear
     is_bull = outlook['is_bullish']
 
-    # ── 3-metric summary (inside summary_col) ─────────────────────────────
+    # ── 3-metric summary — rendered as one flex block so all cards stretch to equal height ──
     chg_color = C_BLUE if price_chg >= 0 else C_RED
-    with summary_col:
-        m1, m2, m3 = st.columns(3)
+    hp_p      = outlook['hp_price']
+    hp_pct    = outlook['hp_pct_str']
+    hp_prob   = outlook['hp_prob']
+    hp_color  = outlook['hp_color']
+    hp_lbl    = outlook['hp_label']
 
-        # 1. Current price
-        m1.markdown(
-            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
-            f"border-radius:8px;padding:10px 14px'>"
-            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Current Price</p>"
-            f"<p style='font-size:1.35rem;font-weight:700;margin:0;font-variant-numeric:tabular-nums'>${current_price:,.0f}</p>"
-            f"<p style='font-size:0.8rem;color:{chg_color};margin:2px 0 0'>{price_chg:+.2f}% (24h)</p>"
-            f"</div>",
-            unsafe_allow_html=True
-        )
+    card_style = (
+        "flex:1;background:rgba(255,255,255,0.03);"
+        "border:1px solid rgba(255,255,255,0.08);"
+        "border-radius:8px;padding:12px 16px;"
+        "display:flex;flex-direction:column;justify-content:flex-start"
+    )
+    lbl_style = (
+        f"font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;"
+        f"color:{C_LIGHT};margin:0 0 6px;font-weight:700"
+    )
 
-        # 2. Highest-probability scenario (up or down, whichever has highest prob)
-        hp_p     = outlook['hp_price']
-        hp_pct   = outlook['hp_pct_str']
-        hp_prob  = outlook['hp_prob']
-        hp_color = outlook['hp_color']
-        hp_lbl   = outlook['hp_label']
-        m2.markdown(
-            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
-            f"border-radius:8px;padding:10px 14px'>"
-            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Highest Probability Move</p>"
-            f"<p style='font-size:1.35rem;font-weight:700;margin:0;color:{hp_color};font-variant-numeric:tabular-nums'>${hp_p:,}</p>"
-            f"<p style='font-size:0.8rem;color:{hp_color};margin:2px 0 0'>{hp_pct} · {hp_prob}% probability</p>"
-            f"<p style='font-size:0.72rem;color:{C_LIGHT};margin:2px 0 0'>{hp_lbl}</p>"
-            f"</div>",
-            unsafe_allow_html=True
-        )
+    with metrics_col:
+        st.markdown(
+            f"<div style='display:flex;gap:12px;align-items:stretch'>"
 
-        # 3. Overall outlook / synthesised view
-        m3.markdown(
-            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
-            f"border-radius:8px;padding:10px 14px'>"
-            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Synthesised Outlook</p>"
-            f"<p style='font-size:1.05rem;font-weight:700;margin:0;color:{outlook['color']}'>{outlook['label']}</p>"
-            f"<p style='font-size:0.75rem;color:{C_LIGHT};margin:3px 0 0;line-height:1.35'>{outlook['key_note'][:80]}…</p>"
+            # Card 1 – Current Price
+            f"<div style='{card_style}'>"
+            f"<p style='{lbl_style}'>Current Price</p>"
+            f"<p style='font-size:1.4rem;font-weight:700;margin:0;font-variant-numeric:tabular-nums'>${current_price:,.0f}</p>"
+            f"<p style='font-size:0.8rem;color:{chg_color};margin:4px 0 0'>{price_chg:+.2f}% (24h)</p>"
+            f"</div>"
+
+            # Card 2 – Highest Probability Move
+            f"<div style='{card_style}'>"
+            f"<p style='{lbl_style}'>Highest Probability Move</p>"
+            f"<p style='font-size:1.4rem;font-weight:700;margin:0;color:{hp_color};font-variant-numeric:tabular-nums'>${hp_p:,}</p>"
+            f"<p style='font-size:0.8rem;color:{hp_color};margin:4px 0 0'>{hp_pct} &nbsp;·&nbsp; {hp_prob}% probability</p>"
+            f"<p style='font-size:0.72rem;color:{C_LIGHT};margin:3px 0 0'>{hp_lbl}</p>"
+            f"</div>"
+
+            # Card 3 – Synthesised Outlook
+            f"<div style='{card_style}'>"
+            f"<p style='{lbl_style}'>Synthesised Outlook</p>"
+            f"<p style='font-size:1.15rem;font-weight:700;margin:0;color:{outlook['color']}'>{outlook['label']}</p>"
+            f"<p style='font-size:0.78rem;color:{C_LIGHT};margin:4px 0 0;line-height:1.45'>{outlook['key_note']}</p>"
+            f"</div>"
+
             f"</div>",
             unsafe_allow_html=True
         )
