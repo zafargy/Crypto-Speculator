@@ -19,94 +19,188 @@ from utils.fear_greed import get_fear_greed
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-st.set_page_config(page_title="Crypto Analyzer", page_icon="📈", layout="wide")
+st.set_page_config(page_title="Cryptospeculators", page_icon="📈", layout="wide")
 
-# ── Minimal, focused CSS (no font size overrides) ──────────────────────────
 st.markdown("""
 <style>
-  /* Tighter page padding */
-  .main .block-container { padding: 0.75rem 1.2rem 1.5rem; max-width: 100%; }
+  .main .block-container { padding: 0 1.4rem 1.5rem; max-width: 100%; }
 
-  /* Compact tabs */
-  .stTabs [data-baseweb="tab-list"] { gap: 0; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 1rem; }
-  .stTabs [data-baseweb="tab"] { font-weight: 600; letter-spacing: 0.04em; padding: 8px 18px; color: rgba(255,255,255,0.5); }
-  .stTabs [aria-selected="true"] { color: #fff !important; border-bottom: 2px solid #4A90D9 !important; }
-
-  /* Metric cards */
-  [data-testid="metric-container"] {
+  /* Brand header swim lane */
+  .brand-header {
     background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 8px;
-    padding: 10px 14px !important;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    padding: 10px 1.4rem;
+    margin: 0 -1.4rem 1.2rem;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-name {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #fff;
+  }
+  .brand-sub {
+    font-size: 0.72rem;
+    color: #6B7280;
+    letter-spacing: 0.04em;
+  }
+
+  /* Tabs */
+  .stTabs [data-baseweb="tab-list"] {
+    gap: 0;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    margin-bottom: 1rem;
+  }
+  .stTabs [data-baseweb="tab"] {
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    padding: 8px 18px;
+    color: rgba(255,255,255,0.45);
+  }
+  .stTabs [aria-selected="true"] {
+    color: #fff !important;
+    border-bottom: 2px solid #4A90D9 !important;
   }
 
   /* Divider */
-  hr { border-color: rgba(255,255,255,0.08) !important; margin: 0.6rem 0 !important; }
+  hr { border-color: rgba(255,255,255,0.08) !important; margin: 0.8rem 0 !important; }
 
   /* Button */
-  .stButton > button { border-radius: 6px; font-weight: 600; }
+  .stButton > button { border-radius: 6px; font-weight: 600; letter-spacing: 0.02em; }
 
-  /* Responsive: single-column on narrow screens */
   @media (max-width: 768px) {
-    .main .block-container { padding: 0.5rem 0.6rem; }
+    .main .block-container { padding: 0 0.6rem 1rem; }
+    .brand-header { padding: 8px 0.6rem; margin: 0 -0.6rem 1rem; }
   }
 </style>
 """, unsafe_allow_html=True)
 
-# ── Color palette (blue / slate / muted-red — no RAG) ─────────────────────
-C_BLUE   = "#4A90D9"
-C_SLATE  = "#6B7280"
-C_RED    = "#C0392B"
-C_LIGHT  = "#94A3B8"
-C_UP     = "#4A90D9"   # upside = blue
-C_DOWN   = "#C0392B"   # downside = muted red
-C_NEUT   = "#6B7280"   # neutral = slate
+# ── Palette ────────────────────────────────────────────────────────────────
+C_BLUE  = "#4A90D9"
+C_SLATE = "#6B7280"
+C_RED   = "#C0392B"
+C_LIGHT = "#94A3B8"
 
-TYPE_COLORS = {
-    'fibonacci':  C_BLUE,
-    'support':    C_SLATE,
-    'resistance': C_SLATE,
-    'historical': C_RED,
-}
-TYPE_LABELS = {
-    'fibonacci':  'Fibonacci',
-    'support':    'MA Support',
-    'resistance': 'MA Resistance',
-    'historical': 'Historical',
-}
+TYPE_COLORS = {'fibonacci': C_BLUE, 'support': C_SLATE, 'resistance': C_SLATE, 'historical': C_RED}
+TYPE_LABELS = {'fibonacci': 'Fibonacci', 'support': 'MA Support', 'resistance': 'MA Resist.', 'historical': 'Historical'}
+
+BULL_WORDS = ['bullish','buy','oversold','rising','support','positive','bounce','continuation']
+BEAR_WORDS = ['bearish','sell','overbought','falling','resistance','negative','correction','pullback']
 
 
-# ── HTML helpers ───────────────────────────────────────────────────────────
-def pill(text, color, bg_opacity=0.15):
-    return (f"<span style='background:rgba({_hex_to_rgb(color)},{bg_opacity});"
-            f"color:{color};border:1px solid {color}40;padding:2px 9px;"
-            f"border-radius:10px;font-size:0.78rem;font-weight:600'>{text}</span>")
+def _reason_dot(r):
+    t = r.lower()
+    if any(w in t for w in BULL_WORDS): return C_BLUE
+    if any(w in t for w in BEAR_WORDS): return C_RED
+    return C_SLATE
 
-def _hex_to_rgb(h):
-    h = h.lstrip('#')
-    r, g, b = int(h[0:2],16), int(h[2:4],16), int(h[4:6],16)
-    return f"{r},{g},{b}"
+def pill(text, color):
+    return (f"<span style='background:rgba(74,144,217,0.12);color:{color};"
+            f"border:1px solid {color}50;padding:2px 10px;border-radius:10px;"
+            f"font-size:0.78rem;font-weight:600'>{text}</span>")
 
-def prob_bar(prob, color, height=3):
-    return (f"<div style='background:rgba(255,255,255,0.08);border-radius:2px;height:{height}px;margin-top:4px'>"
-            f"<div style='background:{color};width:{prob}%;height:{height}px;border-radius:2px'></div></div>")
+def prob_bar(pct, color, h=3):
+    return (f"<div style='background:rgba(255,255,255,0.07);border-radius:2px;height:{h}px;margin-top:4px'>"
+            f"<div style='background:{color};width:{min(pct,100)}%;height:{h}px;border-radius:2px'></div></div>")
 
 def card(html, pad="12px 16px"):
     st.markdown(
         f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
         f"border-radius:8px;padding:{pad};margin-bottom:10px'>{html}</div>",
-        unsafe_allow_html=True
-    )
+        unsafe_allow_html=True)
 
 def section_label(text):
     st.markdown(
-        f"<p style='font-size:0.7rem;font-weight:700;text-transform:uppercase;"
-        f"letter-spacing:0.1em;color:{C_LIGHT};margin:1rem 0 0.4rem'>{text}</p>",
-        unsafe_allow_html=True
-    )
+        f"<p style='font-size:0.68rem;font-weight:700;text-transform:uppercase;"
+        f"letter-spacing:0.1em;color:{C_LIGHT};margin:1.2rem 0 0.5rem'>{text}</p>",
+        unsafe_allow_html=True)
 
 
-# ── Cached data ─────────────────────────────────────────────────────────────
+# ── Synthesise price outlook from all signals ──────────────────────────────
+def compute_price_outlook(recs, fear_greed, cycle, macro_sentiment, upside_scen, downside_scen, current_price):
+    score = 0
+    notes = []
+
+    if recs:
+        sig, conf = recs['signal'], recs['confidence']
+        if sig == 'BUY':
+            score += 2 if conf > 65 else 1
+        elif sig == 'SELL':
+            score -= 2 if conf > 65 else 1
+
+    if fear_greed:
+        fg = fear_greed['value']
+        if fg < 20:
+            score += 1
+            notes.append("Extreme Fear historically marks long-term entry zones")
+        elif fg > 80:
+            score -= 1
+            notes.append("Extreme Greed often precedes short-term corrections")
+
+    if cycle['past_avg_peak']:
+        score -= 1
+        notes.append(f"We're {cycle['days_since_halving']} days post-halving — past the average cycle peak window")
+    else:
+        score += 1
+        days_left = cycle['avg_peak_days_post_halving'] - cycle['days_since_halving']
+        notes.append(f"~{days_left} days before average historical cycle peak")
+
+    if macro_sentiment:
+        ns = macro_sentiment.get('news_score', 0)
+        if ns > 0.15:
+            score += 1
+        elif ns < -0.15:
+            score -= 1
+
+    # Map score to label + colour + range
+    if score >= 3:
+        label, color = "Strongly Bullish", C_BLUE
+        scen = upside_scen[1] if len(upside_scen) > 1 else (upside_scen[0] if upside_scen else None)
+    elif score >= 1:
+        label, color = "Mildly Bullish", C_BLUE
+        scen = upside_scen[0] if upside_scen else None
+    elif score <= -3:
+        label, color = "Strongly Bearish", C_RED
+        scen = downside_scen[1] if len(downside_scen) > 1 else (downside_scen[0] if downside_scen else None)
+    elif score <= -1:
+        label, color = "Mildly Bearish", C_RED
+        scen = downside_scen[0] if downside_scen else None
+    else:
+        label, color = "Neutral / Mixed", C_SLATE
+        scen = None
+
+    if scen:
+        if 'gain_pct' in scen:
+            prob_price = round(current_price * (1 + scen['gain_pct'] / 100))
+            direction = f"+{scen['gain_pct']:.0f}%"
+        else:
+            prob_price = round(current_price * (1 + scen['drop_pct'] / 100))
+            direction = f"{scen['drop_pct']:.0f}%"
+        most_probable = f"${prob_price:,} ({direction})"
+        most_probable_price = prob_price
+    else:
+        most_probable = "Insufficient signals"
+        most_probable_price = current_price
+
+    if not notes:
+        if recs:
+            notes = recs['reasoning'][:2]
+        else:
+            notes = ["Insufficient data for synthesis"]
+
+    return {
+        'label': label, 'color': color, 'score': score,
+        'most_probable': most_probable,
+        'most_probable_price': most_probable_price,
+        'key_note': notes[0] if notes else "",
+        'is_bullish': score >= 1,
+    }
+
+
+# ── Cached data fetcher ─────────────────────────────────────────────────────
 @st.cache_data(ttl=300, show_spinner=False)
 def fetch_all_data(symbol):
     df_daily  = get_daily_data(symbol, days=365)
@@ -116,6 +210,48 @@ def fetch_all_data(symbol):
     return df_daily, df_recent, fg, macro
 
 
+def scenario_table(scenarios, direction):
+    """Render a compact scenario table. direction = 'up' or 'down'"""
+    pct_key = 'gain_pct' if direction == 'up' else 'drop_pct'
+    label   = 'Gain' if direction == 'up' else 'Drop'
+    accent  = C_BLUE if direction == 'up' else C_RED
+    sign    = '+' if direction == 'up' else ''
+    sorted_s = sorted(scenarios, key=lambda x: x['price'], reverse=(direction == 'down'))
+
+    header = (
+        f"<div style='display:grid;grid-template-columns:1.8fr 1fr 0.7fr 1.5fr 0.9fr;"
+        f"padding:5px 12px;border-bottom:1px solid rgba(255,255,255,0.1);"
+        f"background:rgba(255,255,255,0.03)'>"
+        + "".join(
+            f"<span style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>{h}</span>"
+            for h in ['Level', 'Price', label, 'Probability', 'Type']
+        ) + "</div>"
+    )
+    rows = ""
+    for s in sorted_s:
+        pct = s.get(pct_key, 0)
+        prob = s['prob']
+        tc = TYPE_COLORS.get(s['type'], C_SLATE)
+        tl = TYPE_LABELS.get(s['type'], s['type'])
+        tag = (f"<span style='background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);"
+               f"padding:1px 5px;border-radius:3px;font-size:0.65rem;color:{C_LIGHT}'>{tl}</span>")
+        rows += (
+            f"<div style='display:grid;grid-template-columns:1.8fr 1fr 0.7fr 1.5fr 0.9fr;"
+            f"padding:7px 12px;border-bottom:1px solid rgba(255,255,255,0.04);align-items:center'>"
+            f"<span style='font-size:0.82rem'>{s['label']}</span>"
+            f"<span style='font-size:0.82rem;font-weight:600'>${s['price']:,}</span>"
+            f"<span style='font-size:0.82rem;color:{accent};font-weight:600'>{sign}{pct:.0f}%</span>"
+            f"<div>{prob_bar(prob, accent, 3)}"
+            f"<span style='font-size:0.68rem;color:{C_LIGHT}'>{prob}% probability</span></div>"
+            f"<div>{tag}</div>"
+            f"</div>"
+        )
+    st.markdown(
+        f"<div style='background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);"
+        f"border-radius:8px;overflow:hidden'>{header}{rows}</div>",
+        unsafe_allow_html=True)
+
+
 # ════════════════════════════════════════════════════════════════════════════
 def main():
     api_key = os.getenv('CRYPTOCOMPARE_API_KEY')
@@ -123,23 +259,41 @@ def main():
         st.error("CryptoCompare API key missing.")
         st.stop()
 
-    # ── Top navigation bar ─────────────────────────────────────────────────
-    nav_left, nav_mid, nav_right = st.columns([1, 2, 1])
-    with nav_left:
-        st.markdown("### 📈 Crypto Analyzer")
-    with nav_mid:
-        coin = st.selectbox("Select coin", get_available_coins(),
+    # ── Brand swim lane ───────────────────────────────────────────────────
+    st.markdown(
+        "<div class='brand-header'>"
+        "<span style='font-size:1.3rem'>📈</span>"
+        "<div>"
+        "<div class='brand-name'>Cryptospeculators</div>"
+        "<div class='brand-sub'>Long-term crypto cycle & sentiment analysis</div>"
+        "</div>"
+        "</div>",
+        unsafe_allow_html=True
+    )
+
+    # ── Controls row: coin tile | summary | refresh ───────────────────────
+    coin_col, summary_col, refresh_col = st.columns([1, 4, 0.6])
+
+    with coin_col:
+        st.markdown(
+            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
+            f"border-radius:8px;padding:10px 12px'>"
+            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;"
+            f"color:{C_LIGHT};margin:0 0 6px'>Select coin for analysis</p>",
+            unsafe_allow_html=True
+        )
+        coin = st.selectbox("coin", get_available_coins(),
                             label_visibility="collapsed", key="coin_top")
-    with nav_right:
-        st.markdown("<div style='padding-top:6px'>", unsafe_allow_html=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    with refresh_col:
+        st.markdown("<div style='padding-top:28px'>", unsafe_allow_html=True)
         if st.button("↻ Refresh", use_container_width=True):
             fetch_all_data.clear()
             st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    st.markdown("<hr>", unsafe_allow_html=True)
-
-    # ── Load data ───────────────────────────────────────────────────────────
+    # ── Load data ─────────────────────────────────────────────────────────
     with st.spinner(f"Loading {coin}…"):
         df_daily, df_recent, fear_greed, macro_sentiment = fetch_all_data(coin)
 
@@ -156,51 +310,80 @@ def main():
     ath           = df_daily['close'].max()
     dd_from_ath   = (current_price - ath) / ath * 100
 
-    cycle            = get_cycle_position()
-    support_levels   = get_long_term_support_levels(df_daily)
-    downside_scen    = compute_downside_scenarios(current_price, df_daily, df_recent)
-    upside_scen      = compute_upside_scenarios(current_price, df_daily, df_recent)
-    recs             = generate_recommendations(df_recent, macro_sentiment) if df_recent is not None else None
-    trend            = recs['trend_summary'] if recs else {}
+    cycle          = get_cycle_position()
+    support_levels = get_long_term_support_levels(df_daily)
+    downside_scen  = compute_downside_scenarios(current_price, df_daily, df_recent)
+    upside_scen    = compute_upside_scenarios(current_price, df_daily, df_recent)
+    recs           = generate_recommendations(df_recent, macro_sentiment) if df_recent is not None else None
+    trend          = recs['trend_summary'] if recs else {}
 
-    updated    = datetime.now().strftime("%H:%M UTC")
-    chg_color  = C_BLUE if price_chg >= 0 else C_RED
-    sig        = recs['signal'] if recs else "—"
-    sig_color  = {
-        "BUY":  C_BLUE,
-        "SELL": C_RED,
-        "HOLD": C_SLATE,
-    }.get(sig, C_SLATE)
+    # Limit to 5 representative scenarios each
+    upside_scen_top   = upside_scen[:5]
+    downside_scen_top = downside_scen[:5]
 
-    # ── Stats bar ───────────────────────────────────────────────────────────
-    s1, s2, s3, s4, s5, s6, s7 = st.columns(7)
-    s1.metric("Price", f"${current_price:,.0f}",
-              f"{price_chg:+.2f}% 24h")
-    s2.metric("RSI (14)", f"{trend.get('rsi','—')}")
-    s3.metric("MACD", trend.get('macd_cross','—'))
-    s4.metric("ADX", f"{df_recent['ADX'].iloc[-1]:.0f}" if df_recent is not None else "—")
-    s5.metric("Fear & Greed",
-              f"{fear_greed['value']}" if fear_greed else "—",
-              fear_greed['label'] if fear_greed else "")
-    s6.metric("DD from ATH", f"{dd_from_ath:.1f}%")
-    s7.metric("Cycle Day",   f"{cycle['days_since_halving']}",
-              "of ~730 avg cycle")
+    # Compute synthesised outlook
+    outlook = compute_price_outlook(
+        recs, fear_greed, cycle, macro_sentiment,
+        upside_scen_top, downside_scen_top, current_price
+    )
+
+    # Determine regime: bull or bear
+    is_bull = outlook['is_bullish']
+
+    # ── 3-metric summary (inside summary_col) ─────────────────────────────
+    chg_color = C_BLUE if price_chg >= 0 else C_RED
+    with summary_col:
+        m1, m2, m3 = st.columns(3)
+
+        # 1. Current price
+        m1.markdown(
+            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
+            f"border-radius:8px;padding:10px 14px'>"
+            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Current Price</p>"
+            f"<p style='font-size:1.35rem;font-weight:700;margin:0;font-variant-numeric:tabular-nums'>${current_price:,.0f}</p>"
+            f"<p style='font-size:0.8rem;color:{chg_color};margin:2px 0 0'>{price_chg:+.2f}% (24h)</p>"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+
+        # 2. Most probable next target
+        prob_p = outlook['most_probable_price']
+        prob_chg = (prob_p - current_price) / current_price * 100
+        prob_color = C_BLUE if prob_chg >= 0 else C_RED
+        m2.markdown(
+            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
+            f"border-radius:8px;padding:10px 14px'>"
+            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Most Probable Target</p>"
+            f"<p style='font-size:1.35rem;font-weight:700;margin:0;font-variant-numeric:tabular-nums'>${prob_p:,}</p>"
+            f"<p style='font-size:0.8rem;color:{prob_color};margin:2px 0 0'>{prob_chg:+.1f}% from now</p>"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+
+        # 3. Overall outlook / synthesised view
+        m3.markdown(
+            f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
+            f"border-radius:8px;padding:10px 14px'>"
+            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Synthesised Outlook</p>"
+            f"<p style='font-size:1.05rem;font-weight:700;margin:0;color:{outlook['color']}'>{outlook['label']}</p>"
+            f"<p style='font-size:0.75rem;color:{C_LIGHT};margin:3px 0 0;line-height:1.35'>{outlook['key_note'][:80]}…</p>"
+            f"</div>",
+            unsafe_allow_html=True
+        )
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
-    # ── Tabs ────────────────────────────────────────────────────────────────
+    # ── Tabs ──────────────────────────────────────────────────────────────
     tab_ov, tab_cy, tab_tech, tab_macro, tab_gloss = st.tabs([
         "Overview", "Cycle Analysis", "Technical Charts", "Macro & Sentiment", "Glossary"
     ])
 
     # ══════════════════════════════════════════════════════════════════════
     with tab_ov:
-        chart_col, right_col = st.columns([1.65, 1])
+        chart_col, right_col = st.columns([1.7, 1])
 
         with chart_col:
-            # ── Long-term price chart ──────────────────────────────────────
             fig = go.Figure()
-
             if len(df_daily) >= 200:
                 df_daily['MA200'] = df_daily['close'].rolling(200).mean()
                 fig.add_trace(go.Scatter(x=df_daily.index, y=df_daily['MA200'],
@@ -213,7 +396,7 @@ def main():
             fig.add_trace(go.Scatter(
                 x=df_daily.index, y=df_daily['close'], name='Price',
                 line=dict(color=C_BLUE, width=2),
-                fill='tozeroy', fillcolor='rgba(74,144,217,0.07)'
+                fill='tozeroy', fillcolor='rgba(74,144,217,0.06)'
             ))
 
             for h in HALVINGS:
@@ -221,196 +404,161 @@ def main():
                     fig.add_vline(x=h['date'], line_dash='dot',
                                   line_color='rgba(255,255,255,0.15)', line_width=1,
                                   annotation_text=f"Halving #{h['cycle']}",
-                                  annotation_font_size=9,
-                                  annotation_font_color=C_LIGHT)
+                                  annotation_font_size=9, annotation_font_color=C_LIGHT)
 
-            # Downside targets (muted red)
-            for s in downside_scen[:4]:
-                fig.add_hline(y=s['price'], line_dash='dot',
-                              line_color='rgba(192,57,43,0.4)', line_width=1,
-                              annotation_text=f"  ↓ ${s['price']:,}",
-                              annotation_font_size=9,
-                              annotation_font_color=C_RED,
-                              annotation_position="right")
-
-            # Upside targets (blue)
-            for s in upside_scen[:3]:
-                fig.add_hline(y=s['price'], line_dash='dot',
-                              line_color='rgba(74,144,217,0.4)', line_width=1,
-                              annotation_text=f"  ↑ ${s['price']:,}",
-                              annotation_font_size=9,
-                              annotation_font_color=C_BLUE,
-                              annotation_position="right")
+            # Show target lines based on regime
+            if is_bull:
+                for s in upside_scen_top[:3]:
+                    fig.add_hline(y=s['price'], line_dash='dot',
+                                  line_color='rgba(74,144,217,0.4)', line_width=1,
+                                  annotation_text=f"  ↑ ${s['price']:,}",
+                                  annotation_font_size=9, annotation_font_color=C_BLUE,
+                                  annotation_position="right")
+            else:
+                for s in downside_scen_top[:3]:
+                    fig.add_hline(y=s['price'], line_dash='dot',
+                                  line_color='rgba(192,57,43,0.4)', line_width=1,
+                                  annotation_text=f"  ↓ ${s['price']:,}",
+                                  annotation_font_size=9, annotation_font_color=C_RED,
+                                  annotation_position="right")
 
             fig.update_layout(
                 height=320, template="plotly_dark",
                 margin=dict(l=10, r=90, t=10, b=20),
-                legend=dict(font_size=10, orientation="h", x=0, y=1.12,
-                            bgcolor='rgba(0,0,0,0)'),
+                legend=dict(font_size=10, orientation="h", x=0, y=1.12, bgcolor='rgba(0,0,0,0)'),
                 xaxis=dict(showgrid=False),
                 yaxis=dict(gridcolor='rgba(255,255,255,0.05)', tickprefix='$'),
-                plot_bgcolor='rgba(0,0,0,0)',
-                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
             )
             st.plotly_chart(fig, use_container_width=True)
 
-            # ── Drawdown chart ──────────────────────────────────────────────
+            # Drawdown chart
             rolling_max = df_daily['close'].cummax()
             dd_series   = (df_daily['close'] - rolling_max) / rolling_max * 100
-
             fig_dd = go.Figure()
             fig_dd.add_trace(go.Scatter(
-                x=df_daily.index, y=dd_series, name='DD from ATH',
-                fill='tozeroy', fillcolor='rgba(192,57,43,0.12)',
-                line=dict(color=C_RED, width=1)
+                x=df_daily.index, y=dd_series,
+                fill='tozeroy', fillcolor='rgba(192,57,43,0.1)',
+                line=dict(color=C_RED, width=1), name='DD from ATH'
             ))
-            for h in HALVINGS:
-                if h['date'] >= df_daily.index[0]:
-                    fig_dd.add_vline(x=h['date'], line_dash='dot',
-                                     line_color='rgba(255,255,255,0.12)', line_width=1)
-
             fig_dd.update_layout(
-                height=120, template="plotly_dark",
-                margin=dict(l=10, r=90, t=4, b=15),
-                showlegend=False,
+                height=110, template="plotly_dark",
+                margin=dict(l=10, r=90, t=4, b=15), showlegend=False,
                 xaxis=dict(showgrid=False),
                 yaxis=dict(showgrid=False, ticksuffix='%', side='right'),
-                plot_bgcolor='rgba(0,0,0,0)',
-                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
             )
             st.plotly_chart(fig_dd, use_container_width=True)
-            st.caption(f"Daily candles · 365 days · updated {updated}")
+            updated = datetime.now().strftime("%H:%M UTC")
+            st.caption(f"Drawdown from ATH ({dd_from_ath:.1f}%) · 365-day daily candles · updated {updated}")
 
         with right_col:
-            # ── Signal card ────────────────────────────────────────────────
+            # Signal card
             if recs:
-                conf = recs['confidence']
+                sig      = recs['signal']
+                conf     = recs['confidence']
+                sig_color = C_BLUE if sig == 'BUY' else C_RED if sig == 'SELL' else C_SLATE
                 card(
                     f"<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px'>"
-                    f"<span style='font-size:0.7rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>Signal</span>"
+                    f"<span style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>Short-term Signal</span>"
                     f"{pill(sig, sig_color)}</div>"
-                    f"<div style='font-size:0.8rem;color:{C_LIGHT};margin-bottom:4px'>Confidence</div>"
-                    f"<div style='font-size:1.4rem;font-weight:700;margin-bottom:2px'>{conf}%</div>"
+                    f"<div style='font-size:0.78rem;color:{C_LIGHT};margin-bottom:2px'>Confidence</div>"
+                    f"<div style='font-size:1.3rem;font-weight:700;margin-bottom:2px'>{conf}%</div>"
                     f"{prob_bar(conf, sig_color, 4)}"
-                    f"<div style='font-size:0.8rem;color:{C_LIGHT};margin-top:10px'>"
+                    f"<div style='font-size:0.78rem;color:{C_LIGHT};margin-top:8px'>"
                     f"Trend: {trend.get('trend','—')} · {trend.get('strength','—')}</div>"
                 )
 
-                bull_words = ['bullish','buy','oversold','rising','support','positive']
-                bear_words = ['bearish','sell','overbought','falling','resistance','negative']
-                def _reason_color(txt):
-                    t = txt.lower()
-                    if any(w in t for w in bull_words): return C_BLUE
-                    if any(w in t for w in bear_words): return C_RED
-                    return C_SLATE
                 reasons_html = "".join([
-                    f"<div style='padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05);"
-                    f"font-size:0.82rem;color:rgba(255,255,255,0.85)'>"
-                    f"<span style='color:{_reason_color(r)}'>›</span>&nbsp;{r}</div>"
-                    for r in recs['reasoning'][:6]
+                    f"<div style='padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05)'>"
+                    f"<span style='color:{_reason_dot(r)};font-size:0.9rem'>›</span>"
+                    f"&nbsp;<span style='font-size:0.8rem;color:rgba(255,255,255,0.82)'>{r}</span></div>"
+                    for r in recs['reasoning'][:5]
                 ])
                 card(
-                    f"<div style='font-size:0.7rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin-bottom:8px'>Signal Drivers</div>"
-                    f"{reasons_html}"
+                    f"<div style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;"
+                    f"color:{C_LIGHT};margin-bottom:6px'>Signal Drivers</div>{reasons_html}"
                 )
 
-            # ── Cycle card ─────────────────────────────────────────────────
+            # Cycle summary card
             phase_color = C_RED if cycle['past_avg_peak'] else C_BLUE
             phase_text  = "Past avg peak" if cycle['past_avg_peak'] else "Pre-peak window"
+            avg_peak    = cycle['avg_peak_days_post_halving']
+            days_ph     = cycle['days_since_halving']
             card(
-                f"<div style='font-size:0.7rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin-bottom:10px'>Halving Cycle</div>"
-                f"<div style='display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05)'>"
-                f"<span style='color:{C_LIGHT};font-size:0.82rem'>Phase</span>"
-                f"<span style='color:{phase_color};font-size:0.82rem;font-weight:600'>{phase_text}</span></div>"
-                f"<div style='display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05)'>"
-                f"<span style='color:{C_LIGHT};font-size:0.82rem'>Days post-halving</span>"
-                f"<span style='font-size:0.82rem;font-weight:600'>{cycle['days_since_halving']}</span></div>"
-                f"<div style='display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05)'>"
-                f"<span style='color:{C_LIGHT};font-size:0.82rem'>Avg hist. peak at</span>"
-                f"<span style='font-size:0.82rem;font-weight:600'>~{cycle['avg_peak_days_post_halving']} days</span></div>"
-                f"<div style='display:flex;justify-content:space-between;padding:4px 0'>"
-                f"<span style='color:{C_LIGHT};font-size:0.82rem'>Next halving</span>"
-                f"<span style='font-size:0.82rem;font-weight:600'>~Mar 2028</span></div>"
+                f"<div style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;"
+                f"color:{C_LIGHT};margin-bottom:8px'>Halving Cycle</div>"
+                + "".join([
+                    f"<div style='display:flex;justify-content:space-between;padding:4px 0;"
+                    f"border-bottom:1px solid rgba(255,255,255,0.05)'>"
+                    f"<span style='color:{C_LIGHT};font-size:0.8rem'>{lbl}</span>"
+                    f"<span style='font-size:0.8rem;font-weight:600;color:{vc}'>{val}</span></div>"
+                    for lbl, val, vc in [
+                        ("Phase", phase_text, phase_color),
+                        ("Days post-halving", str(days_ph), "#fff"),
+                        ("Avg hist. peak at", f"~{avg_peak} days", "#fff"),
+                        ("Next halving", "~Mar 2028", "#fff"),
+                    ]
+                ])
             )
 
-        # ── Price Scenarios (full width, two columns) ──────────────────────
+        # ── Price scenarios ───────────────────────────────────────────────
         st.markdown("<hr>", unsafe_allow_html=True)
-        section_label("Price Scenarios — Upside & Downside")
+        section_label("Price Scenarios")
         st.caption(
-            "Auto-derived from Fibonacci retracements/extensions, moving average levels, "
-            "and historical BTC correction/rally distributions. Probabilities are cycle-adjusted historical frequencies."
+            "Auto-derived from Fibonacci levels, moving averages and historical BTC cycle data. "
+            "Probabilities are cycle-adjusted historical frequencies — not forecasts."
         )
 
-        def scenario_table(scenarios, direction):
-            """Render a scenario table. direction = 'up' or 'down'"""
-            pct_key   = 'gain_pct' if direction == 'up' else 'drop_pct'
-            pct_label = 'Gain' if direction == 'up' else 'Drop'
-            accent    = C_UP if direction == 'up' else C_DOWN
-            sort_rev  = direction == 'down'
-            scenarios = sorted(scenarios, key=lambda x: x['price'], reverse=sort_rev)
-
-            header_html = (
-                f"<div style='display:grid;grid-template-columns:1.8fr 1fr 0.8fr 1.6fr 1fr;"
-                f"padding:6px 12px;border-bottom:1px solid rgba(255,255,255,0.1);"
-                f"background:rgba(255,255,255,0.03)'>"
-                f"<span style='font-size:0.68rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>Level</span>"
-                f"<span style='font-size:0.68rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>Price</span>"
-                f"<span style='font-size:0.68rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>{pct_label}</span>"
-                f"<span style='font-size:0.68rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>Probability</span>"
-                f"<span style='font-size:0.68rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT}'>Type</span>"
-                f"</div>"
-            )
-            rows_html = ""
-            for s in scenarios:
-                pct_val  = s.get(pct_key, 0)
-                prob     = s['prob']
-                t_color  = TYPE_COLORS.get(s['type'], C_SLATE)
-                t_label  = TYPE_LABELS.get(s['type'], s['type'])
-                sign     = "+" if direction == 'up' else ""
-                tag_html = (f"<span style='background:rgba(255,255,255,0.05);"
-                            f"border:1px solid rgba(255,255,255,0.1);padding:1px 6px;"
-                            f"border-radius:3px;font-size:0.68rem;color:{C_LIGHT}'>{t_label}</span>")
-                rows_html += (
-                    f"<div style='display:grid;grid-template-columns:1.8fr 1fr 0.8fr 1.6fr 1fr;"
-                    f"padding:7px 12px;border-bottom:1px solid rgba(255,255,255,0.04);align-items:center'>"
-                    f"<span style='font-size:0.82rem'>{s['label']}</span>"
-                    f"<span style='font-size:0.82rem;font-weight:600'>${s['price']:,}</span>"
-                    f"<span style='font-size:0.82rem;color:{accent};font-weight:600'>{sign}{pct_val:.0f}%</span>"
-                    f"<div>{prob_bar(prob, accent, 3)}"
-                    f"<span style='font-size:0.7rem;color:{C_LIGHT}'>{prob}% probability</span></div>"
-                    f"<div>{tag_html}</div>"
-                    f"</div>"
-                )
+        if is_bull:
+            # Bull regime: upside is primary, downside is secondary/collapsible
             st.markdown(
-                f"<div style='background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);"
-                f"border-radius:8px;overflow:hidden'>{header_html}{rows_html}</div>",
+                f"<p style='font-size:0.82rem;font-weight:600;color:{C_BLUE};margin-bottom:6px'>"
+                f"↑ Upside Targets — {outlook['label']} regime</p>",
                 unsafe_allow_html=True
             )
-
-        up_col, dn_col = st.columns(2)
-        with up_col:
+            scenario_table(upside_scen_top, 'up')
+            with st.expander("↓ Downside risks (expand)"):
+                scenario_table(downside_scen_top, 'down')
+        else:
+            # Bear / neutral regime: downside is primary
             st.markdown(
-                f"<p style='font-size:0.82rem;font-weight:600;color:{C_BLUE};margin-bottom:6px'>↑ Upside Targets</p>",
+                f"<p style='font-size:0.82rem;font-weight:600;color:{C_RED};margin-bottom:6px'>"
+                f"↓ Downside Targets — {outlook['label']} regime</p>",
                 unsafe_allow_html=True
             )
-            scenario_table(upside_scen, 'up')
+            scenario_table(downside_scen_top, 'down')
+            with st.expander("↑ Upside potential (expand)"):
+                scenario_table(upside_scen_top, 'up')
 
-        with dn_col:
-            st.markdown(
-                f"<p style='font-size:0.82rem;font-weight:600;color:{C_RED};margin-bottom:6px'>↓ Downside Targets</p>",
-                unsafe_allow_html=True
-            )
-            scenario_table(downside_scen, 'down')
-
-        st.caption("Not financial advice. Statistical estimates based on historical BTC data only.")
+        st.caption("Not financial advice.")
 
     # ══════════════════════════════════════════════════════════════════════
     with tab_cy:
-        section_label("Bitcoin Halving Cycles")
+        section_label("The Bitcoin Halving Cycle — Why It Matters")
+
+        # Explanation box
+        card(
+            f"<div style='font-size:0.85rem;line-height:1.6;color:rgba(255,255,255,0.82)'>"
+            f"<b style='color:#fff'>What is a Bitcoin halving?</b><br>"
+            f"Every ~4 years (~210,000 blocks), the reward miners receive for validating transactions is cut in half. "
+            f"This reduces the rate of new Bitcoin entering circulation. The most recent halving was on <b>April 19, 2024</b> — "
+            f"the reward dropped from 6.25 BTC to 3.125 BTC per block.<br><br>"
+            f"<b style='color:#fff'>Why does the day count matter?</b><br>"
+            f"Historically, Bitcoin has followed a consistent pattern: price tends to accelerate after each halving "
+            f"as supply tightens, reaching a peak roughly <b>12–18 months later</b>, then entering a prolonged bear market. "
+            f"Tracking where we are in this cycle helps assess whether we are likely approaching a market peak "
+            f"(caution zone) or still in the expansion phase (opportunity zone).<br><br>"
+            f"<b style='color:#fff'>Current position:</b> We are <b>{cycle['days_since_halving']} days</b> post-halving. "
+            f"The historical average peak has occurred at ~{cycle['avg_peak_days_post_halving']} days. "
+            f"{'⚠️ We have passed this window — elevated risk.' if cycle['past_avg_peak'] else '📈 Still within the typical pre-peak expansion window.'}"
+            f"</div>"
+        )
 
         fig_cy = go.Figure()
         if len(df_daily) >= 200:
-            fig_cy.add_trace(go.Scatter(x=df_daily.index, y=df_daily.get('MA200', df_daily['close'].rolling(200).mean()),
+            ma200 = df_daily['close'].rolling(200).mean()
+            fig_cy.add_trace(go.Scatter(x=df_daily.index, y=ma200,
                 name='200D MA', line=dict(color=C_SLATE, width=1.2, dash='dot')))
         fig_cy.add_trace(go.Scatter(x=df_daily.index, y=df_daily['close'],
             name='Price', line=dict(color=C_BLUE, width=1.8)))
@@ -423,15 +571,16 @@ def main():
                                  annotation_font_size=9, annotation_font_color=C_LIGHT)
 
         fig_cy.update_layout(
-            height=360, template="plotly_dark",
+            height=350, template="plotly_dark",
             margin=dict(l=10, r=20, t=10, b=20),
-            yaxis_type="log", yaxis_title="Price (log scale)",
+            yaxis_type="log", yaxis_title="Price — log scale",
             xaxis=dict(showgrid=False),
             yaxis=dict(gridcolor='rgba(255,255,255,0.05)', tickprefix='$'),
             plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
-            legend=dict(font_size=10, orientation="h", x=0, y=1.08, bgcolor='rgba(0,0,0,0)')
+            legend=dict(font_size=10, orientation="h", x=0, y=1.1, bgcolor='rgba(0,0,0,0)')
         )
         st.plotly_chart(fig_cy, use_container_width=True)
+        st.caption("Log scale normalises the very different price magnitudes across cycles, making percentage moves comparable.")
 
         cy1, cy2 = st.columns(2)
         with cy1:
@@ -443,29 +592,28 @@ def main():
                 {'Halving': 'Apr 2024', 'Days to Peak': '?',  'Peak Price': 'TBD',     'Bear Low': 'TBD',     'Max DD': 'TBD'},
             ])
             st.dataframe(hist_df, use_container_width=True, hide_index=True)
-            st.caption(f"Now: {cycle['days_since_halving']} days post-halving · Avg peak: ~530 days")
 
         with cy2:
             section_label("Key Price Levels")
-            levels = [
-                ('200-Day MA', support_levels.get('200d_ma')),
-                ('50-Day MA',  support_levels.get('50w_ma')),
-                ('ATH in data', support_levels.get('ath_in_data')),
+            lvl_items = [
+                ('200-Day MA',   support_levels.get('200d_ma')),
+                ('50-Day MA',    support_levels.get('50w_ma')),
+                ('ATH in data',  support_levels.get('ath_in_data')),
             ]
             lvl_html = ""
-            for lbl, val in levels:
+            for lbl, val in lvl_items:
                 if val:
                     dist = (val - current_price) / current_price * 100
                     dc   = C_BLUE if dist > 0 else C_RED
                     lvl_html += (
                         f"<div style='display:flex;justify-content:space-between;padding:6px 0;"
                         f"border-bottom:1px solid rgba(255,255,255,0.05)'>"
-                        f"<span style='color:{C_LIGHT};font-size:0.85rem'>{lbl}</span>"
-                        f"<span style='font-size:0.85rem;font-weight:600'>${val:,.0f}&nbsp;"
-                        f"<span style='color:{dc};font-size:0.78rem'>{dist:+.1f}%</span></span>"
+                        f"<span style='color:{C_LIGHT};font-size:0.82rem'>{lbl}</span>"
+                        f"<span style='font-size:0.82rem;font-weight:600'>${val:,.0f}"
+                        f"&nbsp;<span style='color:{dc};font-size:0.75rem'>{dist:+.1f}%</span></span>"
                         f"</div>"
                     )
-            card(lvl_html or "<span style='color:#6B7280'>Insufficient data</span>")
+            card(lvl_html or f"<span style='color:{C_SLATE}'>Insufficient data</span>")
 
     # ══════════════════════════════════════════════════════════════════════
     with tab_tech:
@@ -474,12 +622,12 @@ def main():
         else:
             tc = st.columns(6)
             for i, (lbl, val) in enumerate([
-                ("RSI (14)",   f"{trend.get('rsi','—')}"),
-                ("Stoch %K",   f"{trend.get('stoch_k','—')}"),
-                ("MACD Cross", trend.get('macd_cross','—')),
-                ("BB Position",f"{trend.get('bb_pct','—')}%"),
-                ("Vol Surge",  "Yes" if trend.get('vol_surge') else "No"),
-                ("ADX",        f"{df_recent['ADX'].iloc[-1]:.0f}"),
+                ("RSI (14)",    f"{trend.get('rsi','—')}"),
+                ("Stoch %K",    f"{trend.get('stoch_k','—')}"),
+                ("MACD Cross",  trend.get('macd_cross','—')),
+                ("BB Position", f"{trend.get('bb_pct','—')}%"),
+                ("Vol Surge",   "Yes" if trend.get('vol_surge') else "No"),
+                ("ADX",         f"{df_recent['ADX'].iloc[-1]:.0f}"),
             ]):
                 tc[i].metric(lbl, val)
 
@@ -490,8 +638,7 @@ def main():
 
             fig2.add_trace(go.Candlestick(x=df_recent.index, open=df_recent['open'],
                 high=df_recent['high'], low=df_recent['low'], close=df_recent['close'],
-                name='Price', increasing_line_color='#4A90D9', decreasing_line_color='#C0392B'), row=1, col=1)
-
+                name='Price', increasing_line_color=C_BLUE, decreasing_line_color=C_RED), row=1, col=1)
             fig2.add_trace(go.Scatter(x=df_recent.index, y=df_recent['BB_upper'],
                 line=dict(color='rgba(148,163,184,0.4)', dash='dash', width=1), name='BB Upper'), row=1, col=1)
             fig2.add_trace(go.Scatter(x=df_recent.index, y=df_recent['BB_lower'],
@@ -506,7 +653,7 @@ def main():
                 for lvl, val in fib.items():
                     if lvl in ('high', 'low'):
                         continue
-                    fig2.add_hline(y=val, line_dash='dot', line_color='rgba(255,255,255,0.15)',
+                    fig2.add_hline(y=val, line_dash='dot', line_color='rgba(255,255,255,0.12)',
                                    annotation_text=f"Fib {lvl}", annotation_font_size=8, row=1, col=1)
 
             hc = [C_BLUE if v >= 0 else C_RED for v in df_recent['MACD_Hist']]
@@ -516,12 +663,10 @@ def main():
                 line=dict(color=C_BLUE, width=1.2), name='MACD'), row=2, col=1)
             fig2.add_trace(go.Scatter(x=df_recent.index, y=df_recent['MACD_Signal'],
                 line=dict(color=C_SLATE, width=1.2), name='Signal'), row=2, col=1)
-
             fig2.add_trace(go.Scatter(x=df_recent.index, y=df_recent['RSI'],
                 line=dict(color=C_BLUE, width=1.2), name='RSI'), row=3, col=1)
             fig2.add_trace(go.Scatter(x=df_recent.index, y=df_recent['Stoch_K'],
                 line=dict(color=C_LIGHT, width=1, dash='dot'), name='Stoch %K'), row=3, col=1)
-
             for lvl in [30, 70]:
                 fig2.add_hline(y=lvl, line_dash='dash', line_color='rgba(255,255,255,0.12)',
                                line_width=1, row=3, col=1)
@@ -537,74 +682,71 @@ def main():
 
     # ══════════════════════════════════════════════════════════════════════
     with tab_macro:
-        # ── Fear & Greed — compact card, no bar chart ──────────────────────
-        fg_col, news_col, poly_col = st.columns([0.7, 1.5, 1.5])
+        # Fear & Greed — compact value card only, then news underneath
+        fg_col, poly_col = st.columns([1, 1.8])
 
         with fg_col:
-            section_label("Fear & Greed")
+            section_label("Fear & Greed Index")
             if fear_greed:
-                val   = fear_greed['value']
-                lbl   = fear_greed['label']
-                fc    = (C_RED    if val < 25 else
-                         '#E67E22' if val < 45 else
-                         C_SLATE   if val < 55 else
-                         C_BLUE    if val < 75 else
-                         '#1A7FBD')
+                val = fear_greed['value']
+                lbl = fear_greed['label']
+                fc  = (C_RED if val < 25 else '#D97706' if val < 45
+                       else C_SLATE if val < 55 else C_BLUE if val < 75 else '#1A78C2')
                 card(
-                    f"<div style='text-align:center;padding:8px 0'>"
-                    f"<div style='font-size:2.5rem;font-weight:700;color:{fc};font-variant-numeric:tabular-nums'>{val}</div>"
-                    f"<div style='color:{C_LIGHT};font-size:0.85rem;margin-top:4px'>{lbl}</div>"
+                    f"<div style='display:flex;align-items:center;gap:16px;padding:6px 0'>"
+                    f"<div style='text-align:center;min-width:60px'>"
+                    f"<div style='font-size:2rem;font-weight:700;color:{fc};font-variant-numeric:tabular-nums'>{val}</div>"
+                    f"<div style='color:{C_LIGHT};font-size:0.75rem;margin-top:2px'>{lbl}</div>"
                     f"</div>"
-                    f"{prob_bar(val, fc, 4)}"
-                    f"<div style='display:flex;justify-content:space-between;margin-top:6px'>"
-                    f"<span style='font-size:0.7rem;color:{C_RED}'>Extreme Fear</span>"
-                    f"<span style='font-size:0.7rem;color:{C_BLUE}'>Extreme Greed</span>"
-                    f"</div>"
+                    f"<div style='flex:1'>"
+                    f"{prob_bar(val, fc, 5)}"
+                    f"<div style='display:flex;justify-content:space-between;margin-top:4px'>"
+                    f"<span style='font-size:0.65rem;color:{C_RED}'>Fear</span>"
+                    f"<span style='font-size:0.65rem;color:{C_BLUE}'>Greed</span></div>"
+                    f"<div style='font-size:0.75rem;color:{C_LIGHT};margin-top:8px;line-height:1.4'>"
+                    f"Extreme Fear historically marks long-term buy zones. "
+                    f"Extreme Greed often precedes corrections.</div>"
+                    f"</div></div>"
                 )
-            else:
-                st.info("Unavailable")
 
-        with news_col:
             section_label("News Sentiment")
             if macro_sentiment:
                 articles   = macro_sentiment.get('news_articles', [])
                 news_score = macro_sentiment.get('news_score', 0)
                 if articles:
-                    s_color = C_BLUE if news_score > 0.1 else (C_RED if news_score < -0.1 else C_SLATE)
-                    s_label = 'Positive' if news_score > 0.1 else ('Negative' if news_score < -0.1 else 'Neutral')
+                    sc = C_BLUE if news_score > 0.1 else (C_RED if news_score < -0.1 else C_SLATE)
+                    sl = 'Positive' if news_score > 0.1 else ('Negative' if news_score < -0.1 else 'Neutral')
                     st.markdown(
-                        f"{pill(s_label, s_color)}&nbsp;"
-                        f"<span style='font-size:0.8rem;color:{C_LIGHT}'>{news_score:+.3f} avg · {len(articles)} articles</span>",
+                        f"{pill(sl, sc)}&nbsp;"
+                        f"<span style='font-size:0.78rem;color:{C_LIGHT}'>{news_score:+.3f} · {len(articles)} articles</span>",
                         unsafe_allow_html=True
                     )
                     news_html = "".join([
                         f"<div style='padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.05)'>"
                         f"<span style='display:inline-block;width:6px;height:6px;border-radius:50%;"
                         f"background:{C_BLUE if a['sentiment'] > 0.1 else C_RED if a['sentiment'] < -0.1 else C_SLATE};"
-                        f"margin-right:6px;vertical-align:middle'></span>"
+                        f"margin-right:7px;vertical-align:middle'></span>"
                         f"<a href='{a['url']}' target='_blank' "
-                        f"style='color:rgba(255,255,255,0.85);font-size:0.82rem;text-decoration:none'>{a['title']}</a>"
-                        f"<div style='margin-left:12px;font-size:0.72rem;color:{C_LIGHT}'>{a['source']} · {a['published']}</div>"
+                        f"style='color:rgba(255,255,255,0.82);font-size:0.82rem;text-decoration:none'>{a['title']}</a>"
+                        f"<div style='margin-left:13px;font-size:0.7rem;color:{C_LIGHT}'>{a['source']} · {a['published']}</div>"
                         f"</div>"
-                        for a in articles[:8]
+                        for a in articles[:7]
                     ])
                     card(news_html)
                 else:
                     st.info("No articles found.")
-            else:
-                st.info("Refresh to load macro data.")
 
         with poly_col:
-            section_label("Polymarket")
+            section_label("Polymarket — Prediction Markets")
             if macro_sentiment:
                 poly_markets = macro_sentiment.get('poly_markets', [])
                 poly_score   = macro_sentiment.get('polymarket_score')
                 if poly_markets:
                     if poly_score is not None:
-                        ps_color = C_BLUE if poly_score > 55 else (C_RED if poly_score < 45 else C_SLATE)
+                        psc = C_BLUE if poly_score > 55 else (C_RED if poly_score < 45 else C_SLATE)
                         st.markdown(
-                            f"{pill(f'{poly_score:.0f}% avg YES', ps_color)}&nbsp;"
-                            f"<span style='font-size:0.8rem;color:{C_LIGHT}'>{len(poly_markets)} markets</span>",
+                            f"{pill(f'{poly_score:.0f}% avg YES', psc)}&nbsp;"
+                            f"<span style='font-size:0.78rem;color:{C_LIGHT}'>{len(poly_markets)} markets</span>",
                             unsafe_allow_html=True
                         )
                     for mkt in poly_markets:
@@ -614,11 +756,11 @@ def main():
                         card(
                             f"<div style='display:flex;justify-content:space-between;align-items:flex-start'>"
                             f"<a href='{mkt['url']}' target='_blank' "
-                            f"style='color:rgba(255,255,255,0.85);font-size:0.82rem;text-decoration:none;flex:1;margin-right:10px'>"
-                            f"{mkt['question']}</a>"
-                            f"<span style='font-size:1.05rem;font-weight:700;color:{p_color};white-space:nowrap'>{prob_str}</span>"
+                            f"style='color:rgba(255,255,255,0.85);font-size:0.82rem;text-decoration:none;"
+                            f"flex:1;margin-right:10px'>{mkt['question']}</a>"
+                            f"<span style='font-size:1rem;font-weight:700;color:{p_color};white-space:nowrap'>{prob_str}</span>"
                             f"</div>"
-                            f"<div style='font-size:0.72rem;color:{C_LIGHT};margin-top:4px'>Expires {mkt['end_date']}</div>"
+                            f"<div style='font-size:0.7rem;color:{C_LIGHT};margin-top:4px'>Expires {mkt['end_date']}</div>"
                             f"{prob_bar(prob or 0, p_color, 3)}"
                         )
                 else:
@@ -627,86 +769,64 @@ def main():
     # ══════════════════════════════════════════════════════════════════════
     with tab_gloss:
         section_label("Indicator Glossary")
-
         glossary = [
             ("RSI — Relative Strength Index",
-             "Momentum oscillator measuring speed of price changes over 14 periods. "
-             "Ranges 0–100. **<30** = oversold (potential bounce); **>70** = overbought (potential pullback). "
-             "Calculated as: RSI = 100 − 100/(1 + avg_gain/avg_loss) over 14 periods."),
-
+             "Momentum oscillator (0–100) measuring speed of price changes over 14 periods. "
+             "**<30** = oversold (potential bounce); **>70** = overbought (potential pullback). "
+             "Formula: RSI = 100 − 100/(1 + avg_gain/avg_loss)."),
             ("MACD — Moving Average Convergence/Divergence",
-             "Trend-following momentum indicator. Calculated as the 12-period EMA minus the 26-period EMA. "
-             "A 9-period EMA of the MACD (the 'signal line') is then plotted on top. "
-             "**Bullish cross** = MACD crosses above signal line. **Bearish cross** = crosses below."),
-
+             "12-period EMA minus 26-period EMA. A 9-period EMA (signal line) is overlaid. "
+             "**Bullish cross** = MACD crosses above signal. **Bearish cross** = crosses below. "
+             "Histogram shows the gap between MACD and signal — widening = strengthening momentum."),
             ("ADX — Average Directional Index",
-             "Measures trend strength (not direction) on a 0–100 scale. "
-             "**<20** = weak/ranging market; **20–40** = moderate trend; **>40** = strong trend. "
-             "Does not tell you if price is going up or down — only how strongly it is trending."),
-
+             "Trend strength indicator (0–100). **<20** = ranging/weak; **20–40** = moderate trend; **>40** = strong trend. "
+             "Tells you HOW STRONGLY price is trending, not in which direction. Used with DI+ / DI− for direction."),
             ("Bollinger Bands (BB)",
-             "Volatility bands placed 2 standard deviations above and below the 20-period SMA. "
-             "Price touching the **lower band** can signal oversold conditions. "
-             "Touching the **upper band** can signal overbought. "
-             "**BB Width** measures how wide the bands are (narrow = low volatility, often precedes a breakout)."),
-
-            ("SMA — Simple Moving Average",
-             "Average closing price over N periods. "
-             "**SMA 20** (short-term) and **SMA 50** (medium-term) are used here. "
-             "When SMA 20 is above SMA 50, it confirms a short-term uptrend (and vice versa)."),
-
-            ("EMA — Exponential Moving Average",
-             "Like SMA but weights recent prices more heavily. "
-             "Used in MACD calculation (12-period and 26-period EMAs). "
-             "Reacts faster to price changes than the SMA."),
-
+             "Volatility envelope: 2 standard deviations above/below a 20-period SMA. "
+             "Price at lower band → possible oversold. At upper band → possible overbought. "
+             "**BB Position (%)**: 0% = lower band, 100% = upper band, 50% = midline."),
+            ("SMA / EMA — Moving Averages",
+             "SMA = simple average of closing prices over N periods (equal weight). "
+             "EMA = exponential average weighting recent prices more heavily. "
+             "Used to identify trend direction. SMA 20 > SMA 50 = short-term uptrend."),
             ("Stochastic Oscillator (%K)",
-             "Compares the current closing price to the price range over 14 periods. "
-             "**<20** = oversold; **>80** = overbought. "
-             "The %D line is a 3-period SMA of %K — a cross of %K above %D in oversold territory is a buy signal."),
-
+             "Compares close to the N-period high-low range. **<20** = oversold; **>80** = overbought. "
+             "%D is a 3-period SMA of %K. Crossover of %K above %D in the oversold zone is a buy signal."),
             ("ATR — Average True Range",
-             "Measures market volatility. Calculated as the average of the True Range (max of: "
-             "high−low, |high−prev close|, |low−prev close|) over 14 periods. "
-             "Higher ATR = more volatility. Useful for setting stop-loss levels."),
-
+             "Average of True Range (max of high−low, |high−prev close|, |low−prev close|) over 14 periods. "
+             "Higher ATR = more daily volatility. Useful for sizing stop-losses proportionally."),
             ("OBV — On Balance Volume",
              "Cumulative volume indicator. Adds volume on up-days, subtracts on down-days. "
-             "**Rising OBV** = buying pressure. **Falling OBV** = selling pressure. "
-             "Divergence between OBV and price can signal a trend reversal."),
-
+             "Rising OBV = accumulation. Falling OBV = distribution. "
+             "Divergence between OBV trend and price trend often precedes reversals."),
             ("Fear & Greed Index",
-             "Composite sentiment index (0–100) produced by alternative.me. "
-             "**0–24** = Extreme Fear; **25–44** = Fear; **45–55** = Neutral; **56–74** = Greed; **75–100** = Extreme Greed. "
-             "Historically, extreme fear zones have coincided with good long-term buying opportunities."),
-
+             "Composite index (0–100) from alternative.me combining volatility, volume, social media, "
+             "dominance and search trends. **0–24** Extreme Fear · **25–44** Fear · **45–55** Neutral · "
+             "**56–74** Greed · **75–100** Extreme Greed. Extreme Fear historically = good long-term entry zones."),
             ("Fibonacci Retracements",
-             "Horizontal levels derived from key Fibonacci ratios (23.6%, 38.2%, 50%, 61.8%) "
-             "applied to a recent price swing (high to low). These levels often act as support in uptrends. "
-             "Used here based on the most recent 60-period swing."),
-
+             "Horizontal support levels at 23.6%, 38.2%, 50%, 61.8% of a recent price swing (high to low). "
+             "Based on mathematical ratios found throughout nature. Price often pauses or reverses near these levels."),
             ("Fibonacci Extensions",
-             "Upside price projections beyond the recent swing high, using ratios 127.2%, 141.4%, 161.8%, 200%. "
-             "Commonly used to identify potential resistance targets in bull markets."),
-
+             "Upside projection targets beyond a swing high: 127.2%, 141.4%, 161.8%, 200% of the swing range. "
+             "Used to estimate where a rally may find resistance in bull markets."),
             ("DD from ATH — Drawdown from All-Time High",
-             "Percentage decline from the highest price ever recorded in the dataset. "
-             "E.g., −40% means the current price is 40% below the all-time high. "
-             "Historically, deeper drawdowns in Bitcoin have corresponded to stronger long-term entry points."),
-
-            ("Halving Cycle",
-             "Bitcoin's block reward is halved approximately every 4 years (~210,000 blocks). "
-             "This reduces new supply issuance. Historically, BTC price has peaked roughly 12–18 months after each halving, "
-             "followed by a bear market drawdown of 77–93% from the peak. "
-             "The most recent halving occurred on **April 19, 2024**."),
-
-            ("Probability Estimates (Scenarios)",
-             "Probabilities shown in the scenario tables are derived from the frequency of similar drawdowns or rallies "
-             "in historical BTC data (intra-bull corrections: −29% to −56%; bear markets: −77% to −93%; "
-             "bull runs: +30% to +280%). They are adjusted based on the current halving cycle position. "
-             "These are statistical estimates only — not forecasts."),
+             "Percentage below the highest price in the dataset. −40% means you're 40% off the peak. "
+             "Deep drawdowns in BTC have historically been strong multi-year buying opportunities."),
+            ("Halving Cycle & Post-Halving Days",
+             "Bitcoin's supply issuance halves every ~4 years. New supply shock historically drives price appreciation "
+             "over the following 12–18 months. The day count tracks where we are in this cycle. "
+             "Past average peak: ~530 days post-halving. We use this to assess whether we are in the "
+             "bull expansion phase or approaching/past the typical cycle peak."),
+            ("Probability Estimates",
+             "Probabilities in scenario tables come from the historical frequency of similar moves "
+             "across all Bitcoin bull/bear cycles (intra-bull corrections: −29% to −56%; "
+             "bear markets: −77% to −93%; bull runs: +30% to +280%). "
+             "They are adjusted up/down based on current cycle position. Statistical estimates only."),
+            ("Synthesised Outlook",
+             "A single directional view combining: technical signal + confidence, "
+             "Fear & Greed reading, halving cycle position (pre/post peak), and macro news sentiment score. "
+             "Scores range from Strongly Bearish to Strongly Bullish across a −5 to +5 scale."),
         ]
-
         for title, desc in glossary:
             with st.expander(title):
                 st.markdown(desc)
