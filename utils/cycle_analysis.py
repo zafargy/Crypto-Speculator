@@ -115,6 +115,81 @@ def analyze_risk_reward(current_price, target_buy, target_sell):
     }
 
 
+def compute_downside_scenarios(current_price, df_daily, df_recent=None):
+    """
+    Auto-derive downside price targets and assign historical probabilities.
+    Returns a list of scenario dicts sorted by price (desc).
+    """
+    scenarios = []
+    cycle = get_cycle_position()
+
+    # Base probability adjustments from cycle position
+    cycle_adj = 0.10 if cycle['past_avg_peak'] else -0.05
+
+    # Historical intra-bull corrections (peak-to-trough)
+    intra_bull = [-0.29, -0.32, -0.38, -0.41, -0.49, -0.54, -0.56]
+    bear_market = [-0.773, -0.838, -0.934]
+    all_corrections = intra_bull + bear_market
+
+    # 200-day MA from daily data
+    if len(df_daily) >= 200:
+        ma200 = df_daily['close'].rolling(200).mean().iloc[-1]
+        drop_pct = (ma200 - current_price) / current_price * 100
+        if drop_pct < -2:
+            hist_prob = len([c for c in all_corrections if c <= drop_pct / 100]) / len(all_corrections)
+            prob = min(90, max(10, round((hist_prob + cycle_adj) * 100)))
+            scenarios.append({'label': '200-Day MA', 'price': round(ma200), 'drop_pct': round(drop_pct, 1),
+                               'prob': prob, 'type': 'support'})
+
+    # 50-day MA
+    if len(df_daily) >= 50:
+        ma50 = df_daily['close'].rolling(50).mean().iloc[-1]
+        drop_pct = (ma50 - current_price) / current_price * 100
+        if drop_pct < -2:
+            hist_prob = len([c for c in all_corrections if c <= drop_pct / 100]) / len(all_corrections)
+            prob = min(90, max(10, round((hist_prob + 0.10 + cycle_adj) * 100)))
+            scenarios.append({'label': '50-Day MA', 'price': round(ma50), 'drop_pct': round(drop_pct, 1),
+                               'prob': prob, 'type': 'support'})
+
+    # Fibonacci levels from recent data or daily
+    source_df = df_recent if df_recent is not None and len(df_recent) >= 60 else df_daily
+    window = min(60, len(source_df))
+    recent_high = source_df['high'].iloc[-window:].max()
+    recent_low = source_df['low'].iloc[-window:].min()
+    diff = recent_high - recent_low
+
+    for label, frac in [('Fib 23.6%', 0.236), ('Fib 38.2%', 0.382),
+                         ('Fib 50.0%', 0.500), ('Fib 61.8%', 0.618)]:
+        fib_price = recent_high - frac * diff
+        drop_pct = (fib_price - current_price) / current_price * 100
+        if drop_pct < -3:
+            hist_prob = len([c for c in all_corrections if c <= drop_pct / 100]) / len(all_corrections)
+            prob = min(90, max(5, round((hist_prob + cycle_adj) * 100)))
+            scenarios.append({'label': label, 'price': round(fib_price), 'drop_pct': round(drop_pct, 1),
+                               'prob': prob, 'type': 'fibonacci'})
+
+    # Fixed historical drawdown benchmarks
+    for label, frac in [('−29% (avg bull correction)', -0.29),
+                         ('−40% (deep bull correction)', -0.40),
+                         ('−60% (cycle top correction)', -0.60)]:
+        target = current_price * (1 + frac)
+        drop_pct = frac * 100
+        hist_prob = len([c for c in all_corrections if c <= frac]) / len(all_corrections)
+        prob = min(90, max(5, round((hist_prob + cycle_adj) * 100)))
+        scenarios.append({'label': label, 'price': round(target), 'drop_pct': round(drop_pct, 1),
+                           'prob': prob, 'type': 'historical'})
+
+    # De-duplicate by price proximity (within 3%)
+    seen = []
+    unique = []
+    for s in sorted(scenarios, key=lambda x: x['price'], reverse=True):
+        if not any(abs(s['price'] - p) / current_price < 0.03 for p in seen):
+            seen.append(s['price'])
+            unique.append(s)
+
+    return sorted(unique, key=lambda x: x['price'], reverse=True)
+
+
 def get_long_term_support_levels(df_daily):
     """
     Compute key long-term support levels from daily price data.
