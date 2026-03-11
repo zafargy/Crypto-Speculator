@@ -190,6 +190,78 @@ def compute_downside_scenarios(current_price, df_daily, df_recent=None):
     return sorted(unique, key=lambda x: x['price'], reverse=True)
 
 
+def compute_upside_scenarios(current_price, df_daily, df_recent=None):
+    """
+    Auto-derive upside price targets with historical probability estimates.
+    Returns list of scenario dicts sorted by price (asc).
+    """
+    scenarios = []
+    cycle = get_cycle_position()
+
+    # Cycle adjustment: higher upside probability if pre-peak, lower if past
+    cycle_adj = -0.10 if cycle['past_avg_peak'] else 0.10
+
+    # Historical bull run gains within cycles (from mid-cycle, not halving)
+    # Estimated from historical data of intra-cycle continuations
+    bull_runs = [0.30, 0.45, 0.60, 0.80, 1.10, 1.50, 2.00, 2.80]
+
+    # Fibonacci extensions from recent swing
+    source_df = df_recent if df_recent is not None and len(df_recent) >= 60 else df_daily
+    window = min(60, len(source_df))
+    recent_high = source_df['high'].iloc[-window:].max()
+    recent_low = source_df['low'].iloc[-window:].min()
+    diff = recent_high - recent_low
+
+    for label, frac in [('Fib Ext. 127.2%', 1.272), ('Fib Ext. 141.4%', 1.414),
+                         ('Fib Ext. 161.8%', 1.618), ('Fib Ext. 200%', 2.000)]:
+        fib_price = recent_low + frac * diff
+        gain_pct = (fib_price - current_price) / current_price * 100
+        if gain_pct > 3:
+            hist_prob = len([r for r in bull_runs if r >= gain_pct / 100]) / len(bull_runs)
+            prob = min(85, max(5, round((hist_prob + cycle_adj) * 100)))
+            scenarios.append({'label': label, 'price': round(fib_price), 'gain_pct': round(gain_pct, 1),
+                               'prob': prob, 'type': 'fibonacci'})
+
+    # 200-day MA resistance (if above current price)
+    if len(df_daily) >= 200:
+        ma200 = df_daily['close'].rolling(200).mean().iloc[-1]
+        gain_pct = (ma200 - current_price) / current_price * 100
+        if gain_pct > 2:
+            prob = min(85, max(10, round((0.65 + cycle_adj) * 100)))
+            scenarios.append({'label': '200-Day MA', 'price': round(ma200), 'gain_pct': round(gain_pct, 1),
+                               'prob': prob, 'type': 'resistance'})
+
+    # Previous ATH level
+    prev_ath = df_daily['close'].max()
+    if prev_ath > current_price:
+        gain_pct = (prev_ath - current_price) / current_price * 100
+        if gain_pct > 3:
+            prob = min(80, max(10, round((0.55 + cycle_adj) * 100)))
+            scenarios.append({'label': 'Previous ATH', 'price': round(prev_ath), 'gain_pct': round(gain_pct, 1),
+                               'prob': prob, 'type': 'resistance'})
+
+    # Historical bull run percentage targets
+    for label, frac in [('+30% (moderate rally)', 0.30),
+                         ('+50% (strong continuation)', 0.50),
+                         ('+100% (cycle extension)', 1.00),
+                         ('+150% (parabolic phase)', 1.50)]:
+        target = current_price * (1 + frac)
+        hist_prob = len([r for r in bull_runs if r >= frac]) / len(bull_runs)
+        prob = min(85, max(5, round((hist_prob + cycle_adj) * 100)))
+        scenarios.append({'label': label, 'price': round(target), 'gain_pct': round(frac * 100, 1),
+                           'prob': prob, 'type': 'historical'})
+
+    # De-duplicate by price proximity (within 3%)
+    seen = []
+    unique = []
+    for s in sorted(scenarios, key=lambda x: x['price']):
+        if not any(abs(s['price'] - p) / current_price < 0.03 for p in seen):
+            seen.append(s['price'])
+            unique.append(s)
+
+    return sorted(unique, key=lambda x: x['price'])
+
+
 def get_long_term_support_levels(df_daily):
     """
     Compute key long-term support levels from daily price data.
