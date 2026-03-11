@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "e4dkQt6Wr29R0MbzynpB8"
+uri = "file://README.md"
+type = "text"
+title = "Cryptospeculators — README"
