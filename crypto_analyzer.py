@@ -224,12 +224,16 @@ def main():
                                   line_color='rgba(255,255,255,0.2)', line_width=1)
 
             # Downside target lines
-            type_colors = {'support': '#3498db', 'fibonacci': '#9b59b6', 'historical': '#e74c3c'}
+            type_colors_rgba = {
+                'support': 'rgba(52,152,219,0.5)',
+                'fibonacci': 'rgba(155,89,182,0.5)',
+                'historical': 'rgba(231,76,60,0.5)'
+            }
             for s in downside_scenarios[:5]:
                 fig.add_hline(
                     y=s['price'],
                     line_dash='dot',
-                    line_color=type_colors.get(s['type'], '#888') + '88',
+                    line_color=type_colors_rgba.get(s['type'], 'rgba(136,136,136,0.5)'),
                     line_width=1,
                     annotation_text=f"  {s['label']} {s['drop_pct']:.0f}%",
                     annotation_font_size=9,
