@@ -155,35 +155,46 @@ def compute_price_outlook(recs, fear_greed, cycle, macro_sentiment, upside_scen,
         elif ns < -0.15:
             score -= 1
 
-    # Map score to label + colour + range
+    # Map score to label + colour
     if score >= 3:
         label, color = "Strongly Bullish", C_BLUE
-        scen = upside_scen[1] if len(upside_scen) > 1 else (upside_scen[0] if upside_scen else None)
     elif score >= 1:
         label, color = "Mildly Bullish", C_BLUE
-        scen = upside_scen[0] if upside_scen else None
     elif score <= -3:
         label, color = "Strongly Bearish", C_RED
-        scen = downside_scen[1] if len(downside_scen) > 1 else (downside_scen[0] if downside_scen else None)
     elif score <= -1:
         label, color = "Mildly Bearish", C_RED
-        scen = downside_scen[0] if downside_scen else None
     else:
         label, color = "Neutral / Mixed", C_SLATE
-        scen = None
 
-    if scen:
-        if 'gain_pct' in scen:
-            prob_price = round(current_price * (1 + scen['gain_pct'] / 100))
-            direction = f"+{scen['gain_pct']:.0f}%"
+    # Highest-probability scenario across ALL scenarios (up or down)
+    all_scen = []
+    for s in upside_scen:
+        all_scen.append({**s, '_dir': 'up'})
+    for s in downside_scen:
+        all_scen.append({**s, '_dir': 'down'})
+
+    if all_scen:
+        top = max(all_scen, key=lambda x: x['prob'])
+        if top['_dir'] == 'up':
+            pct = top.get('gain_pct', 0)
+            hp_price = round(current_price * (1 + pct / 100))
+            hp_pct_str = f"+{pct:.0f}%"
+            hp_color = C_BLUE
+            hp_label = top['label']
         else:
-            prob_price = round(current_price * (1 + scen['drop_pct'] / 100))
-            direction = f"{scen['drop_pct']:.0f}%"
-        most_probable = f"${prob_price:,} ({direction})"
-        most_probable_price = prob_price
+            pct = top.get('drop_pct', 0)
+            hp_price = round(current_price * (1 + pct / 100))
+            hp_pct_str = f"{pct:.0f}%"
+            hp_color = C_RED
+            hp_label = top['label']
+        hp_prob = top['prob']
     else:
-        most_probable = "Insufficient signals"
-        most_probable_price = current_price
+        hp_price = current_price
+        hp_pct_str = "0%"
+        hp_color = C_SLATE
+        hp_label = "—"
+        hp_prob = 0
 
     if not notes:
         if recs:
@@ -193,8 +204,11 @@ def compute_price_outlook(recs, fear_greed, cycle, macro_sentiment, upside_scen,
 
     return {
         'label': label, 'color': color, 'score': score,
-        'most_probable': most_probable,
-        'most_probable_price': most_probable_price,
+        'hp_price': hp_price,
+        'hp_pct_str': hp_pct_str,
+        'hp_prob': hp_prob,
+        'hp_color': hp_color,
+        'hp_label': hp_label,
         'key_note': notes[0] if notes else "",
         'is_bullish': score >= 1,
     }
@@ -272,7 +286,7 @@ def main():
     )
 
     # ── Controls row: coin tile | summary | refresh ───────────────────────
-    coin_col, summary_col, refresh_col = st.columns([1, 4, 0.6])
+    coin_col, summary_col, refresh_col = st.columns([1.1, 4, 0.7])
 
     with coin_col:
         st.markdown(
@@ -287,8 +301,8 @@ def main():
         st.markdown("</div>", unsafe_allow_html=True)
 
     with refresh_col:
-        st.markdown("<div style='padding-top:28px'>", unsafe_allow_html=True)
-        if st.button("↻ Refresh", use_container_width=True):
+        st.markdown("<div style='padding-top:26px'>", unsafe_allow_html=True)
+        if st.button("↻ Refresh", use_container_width=True, key="refresh_btn"):
             fetch_all_data.clear()
             st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
@@ -346,16 +360,19 @@ def main():
             unsafe_allow_html=True
         )
 
-        # 2. Most probable next target
-        prob_p = outlook['most_probable_price']
-        prob_chg = (prob_p - current_price) / current_price * 100
-        prob_color = C_BLUE if prob_chg >= 0 else C_RED
+        # 2. Highest-probability scenario (up or down, whichever has highest prob)
+        hp_p     = outlook['hp_price']
+        hp_pct   = outlook['hp_pct_str']
+        hp_prob  = outlook['hp_prob']
+        hp_color = outlook['hp_color']
+        hp_lbl   = outlook['hp_label']
         m2.markdown(
             f"<div style='background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);"
             f"border-radius:8px;padding:10px 14px'>"
-            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Most Probable Target</p>"
-            f"<p style='font-size:1.35rem;font-weight:700;margin:0;font-variant-numeric:tabular-nums'>${prob_p:,}</p>"
-            f"<p style='font-size:0.8rem;color:{prob_color};margin:2px 0 0'>{prob_chg:+.1f}% from now</p>"
+            f"<p style='font-size:0.65rem;text-transform:uppercase;letter-spacing:0.07em;color:{C_LIGHT};margin:0 0 4px'>Highest Probability Move</p>"
+            f"<p style='font-size:1.35rem;font-weight:700;margin:0;color:{hp_color};font-variant-numeric:tabular-nums'>${hp_p:,}</p>"
+            f"<p style='font-size:0.8rem;color:{hp_color};margin:2px 0 0'>{hp_pct} · {hp_prob}% probability</p>"
+            f"<p style='font-size:0.72rem;color:{C_LIGHT};margin:2px 0 0'>{hp_lbl}</p>"
             f"</div>",
             unsafe_allow_html=True
         )
@@ -510,26 +527,30 @@ def main():
             "Probabilities are cycle-adjusted historical frequencies — not forecasts."
         )
 
+        # Upside table — always shown
         if is_bull:
-            # Bull regime: upside is primary, downside is secondary/collapsible
-            st.markdown(
-                f"<p style='font-size:0.82rem;font-weight:600;color:{C_BLUE};margin-bottom:6px'>"
-                f"↑ Upside Targets — {outlook['label']} regime</p>",
-                unsafe_allow_html=True
-            )
-            scenario_table(upside_scen_top, 'up')
-            with st.expander("↓ Downside risks (expand)"):
-                scenario_table(downside_scen_top, 'down')
+            up_header = f"↑ Upside Targets &nbsp;<span style='color:{C_SLATE};font-weight:400;font-size:0.75rem'>— {outlook['label']} regime: primary direction</span>"
         else:
-            # Bear / neutral regime: downside is primary
-            st.markdown(
-                f"<p style='font-size:0.82rem;font-weight:600;color:{C_RED};margin-bottom:6px'>"
-                f"↓ Downside Targets — {outlook['label']} regime</p>",
-                unsafe_allow_html=True
-            )
-            scenario_table(downside_scen_top, 'down')
-            with st.expander("↑ Upside potential (expand)"):
-                scenario_table(upside_scen_top, 'up')
+            up_header = f"↑ Upside Potential &nbsp;<span style='color:{C_SLATE};font-weight:400;font-size:0.75rem'>— secondary in current regime</span>"
+        st.markdown(
+            f"<p style='font-size:0.85rem;font-weight:700;color:{C_BLUE};margin:0.5rem 0 6px'>{up_header}</p>",
+            unsafe_allow_html=True
+        )
+        scenario_table(upside_scen_top, 'up')
+
+        # Clear visual spacing between the two tables
+        st.markdown("<div style='height:24px'></div>", unsafe_allow_html=True)
+
+        # Downside table — always shown
+        if not is_bull:
+            dn_header = f"↓ Downside Risks &nbsp;<span style='color:{C_SLATE};font-weight:400;font-size:0.75rem'>— {outlook['label']} regime: primary direction</span>"
+        else:
+            dn_header = f"↓ Downside Risks &nbsp;<span style='color:{C_SLATE};font-weight:400;font-size:0.75rem'>— risks even in bullish conditions</span>"
+        st.markdown(
+            f"<p style='font-size:0.85rem;font-weight:700;color:{C_RED};margin:0.5rem 0 6px'>{dn_header}</p>",
+            unsafe_allow_html=True
+        )
+        scenario_table(downside_scen_top, 'down')
 
         st.caption("Not financial advice.")
 
