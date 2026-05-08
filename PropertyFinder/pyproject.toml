@@ -1,0 +1,17 @@
+[project]
+name = "property-finder"
+version = "0.1.0"
+description = "UK real estate search aggregator with bespoke filters"
+requires-python = ">=3.11"
+dependencies = [
+    "streamlit>=1.42",
+    "plotly>=6.0",
+    "pandas>=2.2",
+    "numpy>=2.2",
+    "requests>=2.32",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "haversine>=2.8",
+    "rapidfuzz>=3.0",
+    "openai>=1.61",
+]

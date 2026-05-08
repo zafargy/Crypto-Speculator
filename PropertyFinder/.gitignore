@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+schools_cache.csv
+.venv/
+*.egg-info/
+dist/
